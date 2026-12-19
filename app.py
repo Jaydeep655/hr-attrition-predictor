@@ -1,40 +1,27 @@
-"""
-HR Analytics — Employee Attrition Predictor
---------------------------------------------
-Trains a classifier on the classic IBM HR Attrition dataset (or any CSV with a
-similar schema) and serves it as an interactive Streamlit app so a recruiter
-can plug in employee attributes and see a live retention-risk prediction.
+"""HR Analytics: Employee Attrition Predictor.
 
-Run locally:
-    pip install -r requirements.txt
-    streamlit run app.py
-
-Deploy: push this folder to GitHub -> share.streamlit.io -> connect repo -> deploy.
+Trains a Random Forest on the IBM HR Analytics dataset (data.csv) at first
+start and serves it as an interactive dashboard.
+Run: streamlit run app.py
 Dataset: https://www.kaggle.com/datasets/pavansubhasht/ibm-hr-analytics-attrition-dataset
-(download `WA_Fn-UseC_-HR-Employee-Attrition.csv`, place in the same folder as `data.csv`)
 """
 
 import streamlit as st
 import pandas as pd
-import numpy as np
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, roc_auc_score, classification_report
-import joblib
 import os
+import re
 
 st.set_page_config(page_title="HR Attrition Predictor", layout="wide")
 
-MODEL_PATH = "attrition_model.joblib"
-DATA_PATH = "data.csv"
+DATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.csv")
 
 
-@st.cache_resource
-def train_or_load_model():
-    if os.path.exists(MODEL_PATH):
-        return joblib.load(MODEL_PATH)
-
+@st.cache_resource(show_spinner="Training the model...")
+def train_model():
     df = pd.read_csv(DATA_PATH)
     df = df.drop(columns=["EmployeeCount", "EmployeeNumber", "Over18", "StandardHours"],
                  errors="ignore")
@@ -53,7 +40,9 @@ def train_or_load_model():
         X, y, test_size=0.2, random_state=42, stratify=y
     )
 
-    model = RandomForestClassifier(n_estimators=300, max_depth=8, random_state=42)
+    model = RandomForestClassifier(
+        n_estimators=300, max_depth=8, min_samples_leaf=5, class_weight="balanced", random_state=42
+    )
     model.fit(X_train, y_train)
 
     preds = model.predict(X_test)
@@ -65,14 +54,13 @@ def train_or_load_model():
     }
 
     bundle = {"model": model, "encoders": encoders, "columns": list(X.columns), "metrics": metrics}
-    joblib.dump(bundle, MODEL_PATH)
     return bundle
 
 
 st.title("🧑‍💼 HR Attrition Risk Predictor")
 st.caption(
     "Predicts employee attrition risk using a Random Forest classifier trained on the "
-    "IBM HR Analytics dataset. Adjust the inputs on the left to see risk update live."
+    "IBM HR Analytics dataset. Adjust the inputs in the sidebar to see the risk update live."
 )
 
 if not os.path.exists(DATA_PATH):
@@ -82,46 +70,58 @@ if not os.path.exists(DATA_PATH):
     )
     st.stop()
 
-bundle = train_or_load_model()
+bundle = train_model()
 model, encoders, columns, metrics = (
     bundle["model"], bundle["encoders"], bundle["columns"], bundle["metrics"]
 )
 
-col1, col2 = st.columns([1, 2])
+m1, m2, m3 = st.columns(3)
+m1.metric("Test accuracy", f"{metrics['accuracy']*100:.1f}%")
+m2.metric("ROC-AUC", f"{metrics['roc_auc']:.3f}")
+m3.metric("Recall (employees who left)", f"{metrics['report']['1']['recall']*100:.1f}%")
+st.caption("Only about 16% of employees in the data left, so accuracy alone is misleading: "
+           "always guessing 'stays' would score about 84%. Recall shows how many leavers the model catches.")
 
-with col1:
-    st.subheader("Model performance")
-    st.metric("Test Accuracy", f"{metrics['accuracy']*100:.1f}%")
-    st.metric("ROC-AUC", f"{metrics['roc_auc']:.3f}")
-    st.metric("Recall (Attrition=Yes)", f"{metrics['report']['1']['recall']*100:.1f}%")
+df_raw = pd.read_csv(DATA_PATH)
+KEY_INPUTS = ["OverTime", "MonthlyIncome", "Age", "JobSatisfaction", "YearsAtCompany",
+              "StockOptionLevel", "MaritalStatus", "JobRole"]
 
-    st.subheader("Try a prediction")
-    df_raw = pd.read_csv(DATA_PATH)
-    inputs = {}
-    for col in columns:
-        if col in encoders:
-            options = list(encoders[col].classes_)
-            choice = st.selectbox(col, options)
-            inputs[col] = encoders[col].transform([choice])[0]
-        else:
-            default = int(df_raw[col].median())
-            inputs[col] = st.slider(
-                col, int(df_raw[col].min()), int(df_raw[col].max()), default
-            )
 
-    if st.button("Predict attrition risk", type="primary"):
-        X_input = pd.DataFrame([inputs])[columns]
-        proba = model.predict_proba(X_input)[0, 1]
-        st.session_state["last_proba"] = proba
+def label(col):
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", col)
 
-with col2:
-    st.subheader("Feature importance")
-    importances = pd.Series(model.feature_importances_, index=columns).sort_values(ascending=False).head(15)
-    st.bar_chart(importances)
 
-    if "last_proba" in st.session_state:
-        proba = st.session_state["last_proba"]
-        st.subheader("Prediction result")
-        risk_label = "High Risk" if proba > 0.5 else "Low Risk"
-        st.metric("Attrition probability", f"{proba*100:.1f}%", risk_label)
-        st.progress(min(proba, 1.0))
+def input_widget(col):
+    if col in encoders:
+        options = list(encoders[col].classes_)
+        choice = st.selectbox(label(col), options, index=options.index(df_raw[col].mode()[0]))
+        return encoders[col].transform([choice])[0]
+    return st.slider(label(col), int(df_raw[col].min()), int(df_raw[col].max()), int(df_raw[col].median()))
+
+
+inputs = {}
+with st.sidebar:
+    st.header("Employee")
+    for col in KEY_INPUTS:
+        inputs[col] = input_widget(col)
+    with st.expander("More attributes"):
+        for col in columns:
+            if col not in inputs:
+                inputs[col] = input_widget(col)
+
+proba = float(model.predict_proba(pd.DataFrame([inputs])[columns])[0, 1])
+left, right = st.columns([1, 2])
+with left:
+    st.subheader("Live prediction")
+    st.metric("Attrition risk score", f"{proba*100:.1f}%")
+    st.progress(proba)
+    if proba > 0.5:
+        st.error("High risk")
+    else:
+        st.success("Low risk")
+    st.caption("Change the employee in the sidebar and the score updates. The classes are re-weighted "
+               "in training, so read this as a relative score, not an exact probability.")
+with right:
+    st.subheader("Feature importance (top 15)")
+    importances = pd.Series(model.feature_importances_, index=[label(c) for c in columns]).nlargest(15)
+    st.bar_chart(importances, horizontal=True, height=420)
