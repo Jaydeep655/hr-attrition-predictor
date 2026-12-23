@@ -9,57 +9,17 @@ Dataset: https://www.kaggle.com/datasets/pavansubhasht/ibm-hr-analytics-attritio
 import altair as alt
 import streamlit as st
 import pandas as pd
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, roc_auc_score, classification_report
 import os
 import re
 
 import ui
+from model import DATA_PATH, train
 
 st.set_page_config(page_title="HR Attrition Predictor", page_icon=":material/groups:", layout="wide")
 ui.setup(accent="#1E40AF", soft="#DBEAFE")
 
-DATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.csv")
 
-
-@st.cache_resource(show_spinner="Training the model...")
-def train_model():
-    df = pd.read_csv(DATA_PATH)
-    df = df.drop(columns=["EmployeeCount", "EmployeeNumber", "Over18", "StandardHours"],
-                 errors="ignore")
-
-    target = "Attrition"
-    y = df[target].map({"Yes": 1, "No": 0})
-    X = df.drop(columns=[target])
-
-    encoders = {}
-    for col in X.select_dtypes(include="object").columns:
-        le = LabelEncoder()
-        X[col] = le.fit_transform(X[col])
-        encoders[col] = le
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
-
-    model = RandomForestClassifier(
-        n_estimators=300, max_depth=8, min_samples_leaf=5, class_weight="balanced", random_state=42
-    )
-    model.fit(X_train, y_train)
-
-    preds = model.predict(X_test)
-    proba = model.predict_proba(X_test)[:, 1]
-    metrics = {
-        "accuracy": accuracy_score(y_test, preds),
-        "roc_auc": roc_auc_score(y_test, proba),
-        "report": classification_report(y_test, preds, output_dict=True),
-    }
-
-    bundle = {"model": model, "encoders": encoders, "columns": list(X.columns), "metrics": metrics}
-    return bundle
-
+train_model = st.cache_resource(show_spinner="Training the model...")(train)
 
 ui.hero(
     "People analytics",

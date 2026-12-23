@@ -1,0 +1,43 @@
+{
+  "test_employees": 294,
+  "test_leavers": 47,
+  "always_stays_accuracy": 0.8401,
+  "random_forest": {
+    "roc_auc": 0.7858,
+    "average_precision": 0.4024,
+    "default": {
+      "threshold": 0.5,
+      "accuracy": 0.8333,
+      "precision": 0.4706,
+      "recall": 0.3404,
+      "f1": 0.3951,
+      "caught": 16,
+      "missed": 31,
+      "false_alarms": 18
+    },
+    "tuned": {
+      "threshold": 0.36,
+      "accuracy": 0.7755,
+      "precision": 0.3797,
+      "recall": 0.6383,
+      "f1": 0.4762,
+      "caught": 30,
+      "missed": 17,
+      "false_alarms": 49
+    }
+  },
+  "logistic_regression": {
+    "roc_auc": 0.8074,
+    "average_precision": 0.6065,
+    "default": {
+      "threshold": 0.5,
+      "accuracy": 0.7517,
+      "precision": 0.3673,
+      "recall": 0.766,
+      "f1": 0.4966,
+      "caught": 36,
+      "missed": 11,
+      "false_alarms": 62
+    }
+  }
+}
